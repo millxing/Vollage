@@ -6,6 +6,7 @@ import SwiftUI
 // The effects pilot needs real decoded frames and a real MP4 writer to verify timing.
 enum EffectChecks {
     static func run(_ model: CanvasModel, root: URL, check: (Bool, String) -> Void) async throws {
+        try await stillImageCheck(model, root: root, check: check)
         let media = root.appendingPathComponent("motion")
         let names = ["Displacement", "Slit-Scan", "Feedback", "Reference"]
         let urls = names.map { media.appendingPathComponent($0 + ".mp4") }
@@ -182,6 +183,39 @@ enum EffectChecks {
                 check(true, "offscreen Effects inspector snapshot (\(mode))")
             }
         }
+    }
+
+    // A still picture has no motion, but Video Feedback and Scanline Distortion must still change it.
+    private static func stillImageCheck(_ model: CanvasModel, root: URL, check: (Bool, String) -> Void) async throws {
+        let bars = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 480, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bars)
+        let colors: [NSColor] = [.red, .green, .blue, .yellow, .cyan, .magenta, .white, .orange]
+        for (index, color) in colors.enumerated() { color.setFill(); NSRect(x: index * 80, y: 0, width: 80, height: 480).fill() }
+        NSColor.black.setFill(); NSRect(x: 100, y: 120, width: 440, height: 240).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let url = root.appendingPathComponent("effect-still.png")
+        try bars.representation(using: .png, properties: [:])!.write(to: url)
+        model.clear()
+        await model.importVideos([url])
+        guard let clip = model.clips.first else { throw VollageError.message("Unable to load the still image.") }
+        let size = CGSize(width: 1280, height: 720)
+        model.document.canvasWidth = size.width; model.document.canvasHeight = size.height
+        model.arrange()
+        for kind in [EffectKind.videoFeedback, .scanlineDistortion] {
+            model.select(clip)
+            model.edit { $0.state.effectStack = [] }
+            await wait(0.5)
+            let plain = try frame(model, size: size)
+            var effect = EffectInstance(kind: kind)
+            if kind == .videoFeedback { effect.set("blend", 1); effect.set("amount", 0.85) }
+            model.edit { $0.state.effectStack = [effect] }
+            await wait(2)
+            let changed = try frame(model, size: size)
+            check(difference(plain, changed, in: clip.state) > 0.01, "\(kind.title) changes a still image")
+        }
+        model.edit { $0.state.effectStack = [] }
+        model.clear()
     }
 
     private static func frame(_ model: CanvasModel, size: CGSize) throws -> NSBitmapImageRep {

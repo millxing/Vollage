@@ -5,6 +5,7 @@ import CryptoKit
 actor MediaLibrary {
     static let shared = MediaLibrary()
     nonisolated static let extensions = Set(["mp4", "m4v", "mov", "mkv", "wmv", "flv", "avi", "webm"])
+    nonisolated static var importable: Set<String> { extensions.union(ImageMedia.extensions) }
     nonisolated static var root: URL {
         if let value = ProcessInfo.processInfo.environment["VOLLAGE_DATA_ROOT"] { return URL(fileURLWithPath: value) }
         let testBuild = Bundle.main.bundleIdentifier == "com.vollage.native.effects-test"
@@ -32,11 +33,22 @@ actor MediaLibrary {
         return iterator.compactMap { $0 as? URL }.filter { Self.extensions.contains($0.pathExtension.lowercased()) && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
     }
     func prepare(_ url: URL) async throws -> VideoState {
-        guard Self.extensions.contains(url.pathExtension.lowercased()) else { throw VollageError.message("Unsupported file: \(url.lastPathComponent)") }
+        guard Self.importable.contains(url.pathExtension.lowercased()) else { throw VollageError.message("Unsupported file: \(url.lastPathComponent)") }
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         var playback = url
-        let asset = AVURLAsset(url: url)
-        if !(try await asset.load(.isPlayable)) {
+        if ImageMedia.isImage(url) {
+            // Pictures and GIFs become a short looping video kept in the conversion cache.
+            let key = Self.digest("image1:\(url.path):\(attrs[.size] ?? 0):\(attrs[.modificationDate] ?? "")")
+            let directory = Self.root.appendingPathComponent("converted")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            playback = directory.appendingPathComponent(key + ".mp4")
+            if !FileManager.default.fileExists(atPath: playback.path) {
+                let temporary = directory.appendingPathComponent(UUID().uuidString + ".mp4")
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                try await ImageMedia.convert(url, to: temporary)
+                try FileManager.default.moveItem(at: temporary, to: playback)
+            }
+        } else if !(try await AVURLAsset(url: url).load(.isPlayable)) {
             let key = Self.digest("\(url.path):\(attrs[.size] ?? 0):\(attrs[.modificationDate] ?? "")")
             let directory = Self.root.appendingPathComponent("converted")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -8,7 +8,7 @@ Vollage is a native Mac app for creating video collages that play, loop, and cha
 
 Build a composition by hand, set up an ever-changing video wall, or experiment with footage as a visual instrument. Vollage gives you direct control over each clip and a quick way to capture what happens.
 
-- **Compose freely.** Drag, resize, layer, and mirror videos, or arrange them in a grid that respects their proportions.
+- **Compose freely.** Drag, resize, layer, and mirror videos, still images and GIFs, or arrange them in a grid that respects their proportions.
 - **Find new combinations.** Shuffle on demand or at a chosen interval. Keep favorite clips in the mix and lock elements in place.
 - **Shape the playback.** Adjust speed, scrub to a moment, pause individual clips, and mix their audio. Combine layers with Screen, Multiply, Difference, and Overlay blending.
 - **Add live video effects.** Stack up to 16 effects on any clip: Slit-Scan, Video Feedback, Displacement Map, Motion Trails, Pixel Sort, and more. Twelve effects in all, from the FrameShift family, each with its own controls and a mix amount.
@@ -35,6 +35,8 @@ Open **Vollage > Settings…** (Command-comma) or click the toolbar gear. Choose
 ## Editing
 
 Add videos or drag files from Finder onto the canvas. MP4, M4V, MOV, MKV, WMV, FLV, AVI and WebM are accepted. AVFoundation is tried first; unsupported media is converted locally using FFmpeg at `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg`. Originals remain unchanged. Corrupt or protected files may still fail.
+
+Pictures and GIFs work too: drop PNG, JPEG, HEIC or GIF files onto the canvas like any video. A still picture becomes a five-second looping clip. A GIF keeps its frame timing. Transparent areas turn black. Pictures larger than 2560 pixels are shrunk. Effects that need motion (for example Slit-Scan or Motion Trails) do nothing on a still picture; Video Feedback, Displacement Map, Scanline Distortion, Pixel Sort and Temporal Kaleidoscope do. Folder shuffle uses videos only. The converted clip is cached in Application Support; the original file stays unchanged.
 
 Click a video to select it; Shift-click extends or toggles selection. Drag selected videos together. Drag any selected corner to scale the group's sizes and spacing around the opposite corner. Position-locked members stay fixed. Selection does not change stacking order. Layers gives access to covered videos.
 

@@ -154,7 +154,7 @@ import AVFoundation
     func chooseVideos() {
         guard canEdit else { return }
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = MediaLibrary.extensions.compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = MediaLibrary.importable.compactMap { UTType(filenameExtension: $0) }
         if panel.runModal() == .OK { add(panel.urls) }
     }
     func chooseFolder() {
