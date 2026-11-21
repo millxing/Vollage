@@ -191,6 +191,21 @@ enum NativeChecks {
             check(converted.playbackPath != converted.path && converted.path.hasSuffix(".wmv"), "unsupported codec converts without replacing original")
             let convertedAgain = try await MediaLibrary.shared.prepare(root.appendingPathComponent("legacy.wmv"))
             check(convertedAgain.playbackPath == converted.playbackPath, "conversion cache reused")
+            for name in ["still.png", "photo.jpg", "anim.gif"] {
+                let picture = try await MediaLibrary.shared.prepare(root.appendingPathComponent(name))
+                let clip = Clip(picture, globalPaused: false)
+                var shown = clip.frame()
+                for _ in 0..<60 where shown == nil { await wait(0.05); shown = clip.frame() }
+                check(picture.playbackPath.hasSuffix(".mp4") && picture.path.hasSuffix(name) && clip.duration >= 0.5, "\(name) becomes a looping clip: \(clip.duration) s")
+                check(shown != nil && abs(shown!.extent.width / shown!.extent.height - picture.aspect) < 0.02 && abs(picture.aspect - 4.0 / 3) < 0.02, "\(name) keeps its shape: \(String(describing: shown?.extent))")
+                clip.player.pause()
+            }
+            let gifClip = Clip(try await MediaLibrary.shared.prepare(root.appendingPathComponent("anim.gif")), globalPaused: true)
+            for _ in 0..<40 where gifClip.duration == 0 { await wait(0.05) }
+            let gifLength = gifClip.duration
+            check(abs(gifLength - 1.0) < 0.15, "GIF keeps its frame timing: \(gifLength) s")
+            let stillAgain = try await MediaLibrary.shared.prepare(root.appendingPathComponent("still.png"))
+            check(stillAgain.playbackPath == (try await MediaLibrary.shared.prepare(root.appendingPathComponent("still.png"))).playbackPath, "image conversion cache reused")
             let linked = root.appendingPathComponent("linked.vollage")
             var linkedState = model.snapshot()
             linkedState.videos = [try await MediaLibrary.shared.prepare(root.appendingPathComponent("red.mp4"))]

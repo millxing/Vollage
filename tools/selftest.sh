@@ -10,6 +10,9 @@ ffmpeg=${FFMPEG:-$(command -v ffmpeg)}
 "$ffmpeg" -hide_banner -loglevel error -i "$fixtures/red.mp4" -c:v wmv2 -c:a wmav2 -y "$fixtures/legacy.wmv"
 "$ffmpeg" -hide_banner -loglevel error -display_rotation 90 -i "$fixtures/red.mp4" -c copy -y "$fixtures/rotated.mp4"
 "$ffmpeg" -hide_banner -loglevel error -f lavfi -i color=c=green:size=320x180:rate=30:duration=2 -f lavfi -i sine=frequency=880:sample_rate=48000:duration=0.5 -c:v libx264 -pix_fmt yuv420p -c:a aac -y "$fixtures/short-audio.mp4"
+"$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x480:rate=1 -frames:v 1 -y "$fixtures/still.png"
+"$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=size=800x600:rate=1 -frames:v 1 -y "$fixtures/photo.jpg"
+"$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=10 -t 1 -y "$fixtures/anim.gif"
 app=${VOLLAGE_TEST_APP:-"$here/build/Vollage.app"}
 export VOLLAGE_TEST_MEDIA="$fixtures"
 export VOLLAGE_DATA_ROOT=/tmp/vollage-native-parity-data
