@@ -113,7 +113,46 @@ enum BeatLoopChecks {
                   "frames shrink to fit the memory limit: \(small.pixelSize)")
         } else { check(false, "frames shrink to fit the memory limit") }
 
+        await recordingChecks(root: root, check: check)
         await projectChecks(prepared, check: check)
+    }
+
+    /// A synced video has no sound, so an MP4 recording must have no sound from it too.
+    /// The unsynced recording shows that the same test hears the clip when its sound is on.
+    private static func recordingChecks(root: URL, check: (Bool, String) -> Void) async {
+        guard let red = try? await MediaLibrary.shared.prepare(root.appendingPathComponent("red.mp4")) else {
+            check(false, "beat sync recording test video imports"); return
+        }
+        for synced in [false, true] {
+            var state = red
+            state.muted = false
+            state.beatLoop = synced ? BeatLoop(beats: 4, direction: .forward) : nil
+            let clip = Clip(state, globalPaused: false)
+            let name = synced ? "synced" : "unsynced"
+            guard await waitFor({ clip.duration > 1.9 }) else { check(false, "\(name) recording test video loads"); return }
+            let url = root.appendingPathComponent("beat-audio-\(name).mp4")
+            do {
+                let recorder = try OutputRecorder(url: url, size: CGSize(width: 128, height: 72))
+                try await recorder.prepareAudio([clip.state])
+                let compositor = Compositor()
+                let end = ProcessInfo.processInfo.systemUptime + 1.2
+                while ProcessInfo.processInfo.systemUptime < end {
+                    try recorder.append([clip], compositor: compositor)
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                try await recorder.finish()
+                clip.player.pause()
+                guard let pcm = try await MediaLibrary.shared.audio(url.path) else {
+                    check(false, "\(name) recording has an audio track"); continue
+                }
+                let peak = pcm.withUnsafeBytes { $0.bindMemory(to: Float.self).reduce(Float(0)) { max($0, abs($1)) } }
+                if synced {
+                    check(peak < 0.001, "an MP4 recording has no sound from a synced video (peak \(peak))")
+                } else {
+                    check(peak > 0.05, "an MP4 recording has the sound of an unsynced video (peak \(peak))")
+                }
+            } catch { check(false, "\(name) recording: \(error.localizedDescription)") }
+        }
     }
 
     private static func mathChecks(check: (Bool, String) -> Void) {

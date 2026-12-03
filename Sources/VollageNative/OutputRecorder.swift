@@ -51,8 +51,8 @@ final class OutputRecorder {
         let time = CMTime(value: Int64(tick), timescale: 30)
         guard adaptor.append(pixel, withPresentationTime: time) else { throw writer.error ?? VollageError.message("Could not write video frame.") }
         var mixed = [Float](repeating: 0, count: 1600 * 2)
-        for clip in clips where clip.globalPaused || clip.state.paused || clip.state.muted || clip.state.speed == 0 { audioPositions[clip.id] = nil; audioTicks[clip.id] = nil }
-        for clip in clips where !clip.globalPaused && !clip.state.paused && !clip.state.muted && clip.state.speed > 0 {
+        for clip in clips where !clip.isAudible { audioPositions[clip.id] = nil; audioTicks[clip.id] = nil }
+        for clip in clips where clip.isAudible {
             let path = clip.state.playbackPath
             if samples[path] == nil, !preparing.contains(path) {
                 preparing.insert(path)

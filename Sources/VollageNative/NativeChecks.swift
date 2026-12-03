@@ -175,8 +175,13 @@ enum NativeChecks {
         check(abs(actualAspect - second.state.aspect) < 0.01, "grid respects source aspect ratio")
         model.edit { $0.state.locked = false; $0.state.pinned = true }
         model.folder = [root.appendingPathComponent("red.mp4"), root.appendingPathComponent("blue.mp4"), root.appendingPathComponent("portrait.mp4")]
+        let syncedSlot = BeatLoop(beats: 8, direction: .pendulum)
+        second.state.beatLoop = syncedSlot
         model.document.count = 2; await model.shuffleNow()
         check(model.clips.contains { $0.id == first.id } && model.clips.count == 2, "shuffle keeps pinned source")
+        let replacement = model.clips.first { $0.id != first.id }
+        check(replacement?.state.beatLoop == syncedSlot && replacement?.isBeatSynced == true && replacement?.player.rate == 0,
+              "shuffle keeps Sync to Clock on the replacement video")
         check(Set(model.clips.map { $0.state.path }).count == 2, "shuffle avoids duplicate files")
         model.document.count = 1; await model.shuffleNow(); check(model.clips.count == 1 && model.clips[0].id == first.id, "count reduction respects retained video")
         model.document.count = 2; await model.shuffleNow()

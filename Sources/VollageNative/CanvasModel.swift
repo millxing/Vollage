@@ -202,7 +202,7 @@ import AVFoundation
             if Task.isCancelled { return }; status = "Preparing shuffle \(ready.count + 1) of \(needed)…"
             do {
                 var value = try await MediaLibrary.shared.prepare(url)
-                if ready.count < slots.count { let old = slots[ready.count].snapshot(); value.x = old.x; value.y = old.y; value.width = old.width; value.height = old.height; value.speed = old.speed; value.volume = old.volume; value.muted = old.muted; value.paused = old.paused; value.mirrored = old.mirrored; value.blend = old.blend; value.effectStack = old.effectStack; value.modulation = old.modulation }
+                if ready.count < slots.count { let old = slots[ready.count].snapshot(); value.x = old.x; value.y = old.y; value.width = old.width; value.height = old.height; value.speed = old.speed; value.volume = old.volume; value.muted = old.muted; value.paused = old.paused; value.mirrored = old.mirrored; value.blend = old.blend; value.effectStack = old.effectStack; value.modulation = old.modulation; value.beatLoop = old.beatLoop }
                 if let recording { try await recording.cacheAudio([value]) }
                 ready.append(value)
             } catch { status = "Skipped \(url.lastPathComponent)" }

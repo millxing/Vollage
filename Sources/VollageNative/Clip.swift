@@ -39,6 +39,8 @@ import ImageIO
     /// Still PNGs use their own effect clock and cannot sync to the beat.
     var isStill: Bool { pngLoop != nil }
     var isBeatSynced: Bool { state.beatLoop != nil && pngLoop == nil }
+    /// The clip sound is on: the same rule for live playback and for MP4 recordings.
+    var isAudible: Bool { !globalPaused && !state.paused && !state.muted && state.speed > 0 && !isBeatSynced }
     init(_ state: VideoState, globalPaused: Bool) {
         let url = URL(fileURLWithPath: state.path)
         if url.pathExtension.lowercased() == "png", let source = CGImageSourceCreateWithURL(url as CFURL, nil),
