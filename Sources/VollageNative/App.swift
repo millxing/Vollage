@@ -2,7 +2,17 @@ import AppKit
 import UniformTypeIdentifiers
 import SwiftUI
 
-@main struct VollageApp: App {
+@main enum VollageMain {
+    static func main() {
+        // Model and CoreMIDI checks. They open no window and never take focus.
+        if CommandLine.arguments.contains("--midi-selftest") {
+            Task { await MIDIChecks.headless() }
+            dispatchMain()
+        }
+        VollageApp.main()
+    }
+}
+struct VollageApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     var body: some Scene {
         WindowGroup("Vollage", for: UUID.self) { $request in

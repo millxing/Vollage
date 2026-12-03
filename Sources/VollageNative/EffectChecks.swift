@@ -1,3 +1,4 @@
+import AbletonLink
 import AppKit
 import AVFoundation
 import FrameShiftEffects
@@ -7,6 +8,8 @@ import SwiftUI
 enum EffectChecks {
     static func run(_ model: CanvasModel, root: URL, check: (Bool, String) -> Void) async throws {
         try await stillImageCheck(model, root: root, check: check)
+        try await clockCheck(model, root: root, check: check)
+        try await MIDIChecks.live(model, root: root, check: check)
         let media = root.appendingPathComponent("motion")
         let names = ["Displacement", "Slit-Scan", "Feedback", "Reference"]
         let urls = names.map { media.appendingPathComponent($0 + ".mp4") }
@@ -37,12 +40,21 @@ enum EffectChecks {
         check(clips.prefix(3).allSatisfy { $0.effectFrames?.image != nil }, "all three Metal effects render")
         check(clips[3].effectFrames == nil, "reference video uses the original frame")
 
+        let oscillator = ClipLFO(timing: .clipLoop)
+        let effect = clips[0].state.effectStack[0]
+        let modulation = Modulation(sources: [oscillator], routes: [
+            LFORoute(source: oscillator.id, effect: effect.id, parameter: "mix", depth: -0.2)
+        ])
+        clips[0].state.modulation = modulation
+        model.document.clock = ClockSettings(bpm: 96)
         model.captureScene(0)
         model.renameScene(0, "Three Effects")
         let project = root.appendingPathComponent("FrameShift Effects Demo.vollage")
         try await ProjectStore.shared.save(model.snapshot(), to: project)
         let (saved, _) = try await ProjectStore.shared.load(project)
         let expected = clips.map { $0.state.effectStack }
+        check(saved.clock == model.document.clock && saved.videos[0].modulation == modulation
+              && saved.scenes[0]?.videos[0].modulation == modulation, "project and scene restore LFOs, routes and project clock")
         check(saved.videos.map(\.effectStack) == expected, "project reload restores effect settings")
         check(saved.scenes[0]?.videos.map(\.effectStack) == expected, "scene stores effect stacks")
 
@@ -148,39 +160,110 @@ enum EffectChecks {
         try await captureInspector(model, saved: saved, check: check)
     }
 
+    private static func clockCheck(_ model: CanvasModel, root: URL, check: (Bool, String) -> Void) async throws {
+        let clock = model.clock
+        await model.importVideos([root.appendingPathComponent("effect-still.png"), root.appendingPathComponent("motion/Displacement.mp4")])
+        guard model.clips.count == 2 else { throw VollageError.message("Missing Link test clips.") }
+        for clip in model.clips {
+            var effect = EffectInstance(kind: .displacementMap)
+            effect.set("mix", 0.5)
+            let lfo = ClipLFO(timing: .projectBeat)
+            clip.state.effectStack = [effect]
+            clip.state.modulation = Modulation(sources: [lfo], routes: [
+                LFORoute(source: lfo.id, effect: effect.id, parameter: "mix", depth: 0.3)
+            ])
+        }
+        defer { model.document.clock = nil; model.clear() }
+        let internalClock = ProjectClock()
+        var settings = ClockSettings()
+        _ = internalClock.sample(settings, now: 0)
+        check(internalClock.sample(settings, now: 1) == 2, "internal clock advances two beats at 120 BPM")
+        settings.source = .link
+        settings.followStartStop = true
+        model.document.clock = settings
+        func beat() -> Double { clock.beat }
+        await wait(2)
+        guard clock.peerCount == 0 else {
+            print("SKIP Link tempo and transport test while another session is active.")
+            return
+        }
+        let other = abl_link_create(120)
+        let state = abl_link_create_session_state()
+        defer { abl_link_destroy_session_state(state); abl_link_destroy(other) }
+        abl_link_enable_start_stop_sync(other, true)
+        abl_link_enable(other, true)
+        for _ in 0..<50 {
+            await wait(0.1)
+            if clock.peerCount == 1 && abl_link_num_peers(other) == 1 { break }
+        }
+        guard clock.peerCount == 1 && abl_link_num_peers(other) == 1 else {
+            throw VollageError.message("Test Link peers did not discover each other.")
+        }
+        func send(_ playing: Bool, bpm: Double) {
+            abl_link_capture_app_session_state(other, state)
+            let now = abl_link_clock_micros(other)
+            abl_link_set_tempo(state, bpm, now)
+            abl_link_set_is_playing(state, playing, UInt64(now))
+            abl_link_commit_app_session_state(other, state)
+        }
+        send(true, bpm: 96)
+        await wait(0.4)
+        let a = beat()
+        let mix = model.clips[0].effectFrames?.lastStack.first?.value("mix")
+        await wait(0.3)
+        check(beat() > a && abs(clock.tempo - 96) < 0.01, "Link peer tempo and start drive the project clock")
+        let levels = model.clips.compactMap { $0.effectFrames?.lastStack.first?.value("mix") }
+        check(levels.count == 2 && levels[0] == levels[1] && levels[0] != mix && model.clips[0].duration != model.clips[1].duration,
+              "two different-length clips render matching beat modulation after the peer changes tempo")
+        send(false, bpm: 132)
+        await wait(0.4)
+        let b = beat()
+        await wait(0.25)
+        check(beat() == b && abs(clock.tempo - 132) < 0.01, "Link stop freezes the beat across a tempo change")
+        settings.followStartStop = false
+        model.document.clock = settings
+        let c = beat()
+        await wait(0.25)
+        check(beat() > c, "beat continues with Follow Start/Stop off")
+    }
+
     static func captureInspector(_ model: CanvasModel, saved: DocumentState, check: (Bool, String) -> Void) async throws {
         guard let directory = ProcessInfo.processInfo.environment["VOLLAGE_SNAPSHOTS"] else { return }
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         model.apply(saved)
         model.select(model.clips[0])
         model.window?.setContentSize(NSSize(width: 1320, height: 940))
-        for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            NSApp.appearance = NSAppearance(named: appearance)
-            await wait(0.5)
-            let path = "\(directory)/effects-\(mode).png"
-            if model.window?.isKeyWindow == true && NSApp.isActive {
-                await NativeChecks.capture(path, model, check)
-            } else {
-                // AppKit controls and scroll views need a host even when the screen is locked.
-                let bounds = CGRect(x: 0, y: 0, width: CanvasModel.sidebarWidth, height: 900)
-                let host = NSHostingView(rootView: InspectorView(model: model)
-                    .frame(width: bounds.width, height: bounds.height)
-                    .environment(\.colorScheme, mode == "light" ? .light : .dark))
-                let offscreen = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-                offscreen.appearance = NSAppearance(named: appearance)
-                offscreen.contentView = host
-                host.layoutSubtreeIfNeeded()
-                host.displayIfNeeded()
-                guard let image = host.bitmapImageRepForCachingDisplay(in: bounds) else {
-                    throw VollageError.message("Unable to render the offscreen Effects inspector.")
+        let panels = [("Video", "effects"), ("Setup", "clock")]
+        for (panel, prefix) in panels {
+            model.panel = panel
+            for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                NSApp.appearance = NSAppearance(named: appearance)
+                await wait(0.5)
+                let path = "\(directory)/\(prefix)-\(mode).png"
+                if model.window?.isKeyWindow == true && NSApp.isActive {
+                    await NativeChecks.capture(path, model, check)
+                } else {
+                    // AppKit controls and scroll views need a host even when the screen is locked.
+                    let bounds = CGRect(x: 0, y: 0, width: CanvasModel.sidebarWidth, height: 900)
+                    let host = NSHostingView(rootView: InspectorView(model: model)
+                        .frame(width: bounds.width, height: bounds.height)
+                        .environment(\.colorScheme, mode == "light" ? .light : .dark))
+                    let offscreen = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+                    offscreen.appearance = NSAppearance(named: appearance)
+                    offscreen.contentView = host
+                    host.layoutSubtreeIfNeeded()
+                    host.displayIfNeeded()
+                    guard let image = host.bitmapImageRepForCachingDisplay(in: bounds) else {
+                        throw VollageError.message("Unable to render the offscreen Effects inspector.")
+                    }
+                    host.cacheDisplay(in: bounds, to: image)
+                    guard let data = image.representation(using: .png, properties: [:]) else {
+                        throw VollageError.message("Unable to save the offscreen Effects inspector.")
+                    }
+                    try data.write(to: URL(fileURLWithPath: path))
+                    withExtendedLifetime(offscreen) {}
+                    check(true, "offscreen \(panel) inspector snapshot (\(mode))")
                 }
-                host.cacheDisplay(in: bounds, to: image)
-                guard let data = image.representation(using: .png, properties: [:]) else {
-                    throw VollageError.message("Unable to save the offscreen Effects inspector.")
-                }
-                try data.write(to: URL(fileURLWithPath: path))
-                withExtendedLifetime(offscreen) {}
-                check(true, "offscreen Effects inspector snapshot (\(mode))")
             }
         }
     }
@@ -202,6 +285,52 @@ enum EffectChecks {
         let size = CGSize(width: 1280, height: 720)
         model.document.canvasWidth = size.width; model.document.canvasHeight = size.height
         model.arrange()
+        model.select(clip)
+        model.edit { $0.state.effectStack = [EffectInstance(kind: .displacementMap)] }
+        await wait(0.5)
+        check(clip.duration == 20, "default PNG noise uses a twenty-second loop")
+        model.togglePlayback()
+        func sample(at seconds: Double) async throws -> NSBitmapImageRep {
+            clip.seek(to: seconds)
+            for _ in 0..<60 {
+                await wait(0.03)
+                if !clip.isSeeking, clip.effectFrames?.image != nil, abs(clip.frameTime - seconds) < 0.05 {
+                    return try frame(model, size: size)
+                }
+            }
+            throw VollageError.message("PNG effect seek did not reach the requested frame.")
+        }
+        let start = try await sample(at: 0)
+        let middle = try await sample(at: 10)
+        let end = try await sample(at: clip.duration - 1.0 / 30)
+        check(difference(start, end, in: clip.state) < difference(start, middle, in: clip.state),
+              "PNG noise returns to its starting pattern at the full loop boundary")
+        clip.seek(to: clip.duration - 0.2)
+        let still = clip.lastImage
+        model.togglePlayback()
+        await wait(0.5)
+        check(still != nil && clip.lastImage === still && clip.frameTime < 1 && clip.player.rate == 0,
+              "live PNG effects cross the loop boundary using one decoded picture")
+        model.togglePlayback()
+        var kaleidoscope = EffectInstance(kind: .temporalKaleidoscope)
+        kaleidoscope.set("delay", 0)
+        kaleidoscope.set("rotation", 90)
+        let sweep = ClipLFO(timing: .clipLoop)
+        clip.state.effectStack = [kaleidoscope]
+        clip.state.modulation = Modulation(sources: [sweep], routes: [
+            LFORoute(source: sweep.id, effect: kaleidoscope.id, parameter: "rotation", depth: 0.06)
+        ])
+        let first = try await sample(at: 0)
+        let peak = try await sample(at: clip.duration / 4)
+        let last = try await sample(at: clip.duration - 1.0 / 30)
+        check(difference(first, last, in: clip.state) < difference(first, peak, in: clip.state)
+              && difference(first, peak, in: clip.state) > 0.01, "PNG rotation LFO sweeps visibly and closes at the seam")
+        model.togglePlayback()
+        for _ in 0..<3 {
+            clip.seek(to: clip.duration - 0.12)
+            await wait(0.25)
+            check(clip.frameTime < 1 && clip.effectFrames?.image != nil, "live PNG rotation crosses the loop seam")
+        }
         for kind in [EffectKind.videoFeedback, .scanlineDistortion] {
             model.select(clip)
             model.edit { $0.state.effectStack = [] }

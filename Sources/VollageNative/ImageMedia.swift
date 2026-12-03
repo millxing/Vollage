@@ -6,10 +6,24 @@ import CoreGraphics
 // (effects, scenes, projects, recording) works on it without special cases.
 nonisolated enum ImageMedia {
     static let extensions = Set(["png", "jpg", "jpeg", "heic", "gif"])
-    static let stillSeconds = 5
+    static let pngSeconds = 10
     static let framesPerSecond = 30
     static let longestSide = 2560
     static func isImage(_ url: URL) -> Bool { extensions.contains(url.pathExtension.lowercased()) }
+
+    // Read the source pixels. The playback copy can be smaller and has even dimensions.
+    static func pngCanvasSize(_ url: URL) -> CGSize? {
+        guard url.pathExtension.lowercased() == "png",
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int,
+              let height = info[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return nil }
+        let rotated = (5...8).contains(info[kCGImagePropertyOrientation] as? Int ?? 1)
+        let scale = min(1, DocumentState.maximumCanvasSide / Double(max(width, height)))
+        return CGSize(width: max(1, (Double(rotated ? height : width) * scale).rounded()),
+                      height: max(1, (Double(rotated ? width : height) * scale).rounded()))
+    }
 
     struct Frame { var image: CGImage; var centiseconds: Int }
 
@@ -90,6 +104,7 @@ nonisolated enum ImageMedia {
 
         let end: CMTime
         if frames.count == 1 {
+            let stillSeconds = url.pathExtension.lowercased() == "png" ? pngSeconds : 5
             let pixel = try buffer(frames[0].image)
             for index in 0..<(stillSeconds * framesPerSecond) { try await append(pixel, at: CMTime(value: Int64(index), timescale: Int32(framesPerSecond))) }
             end = CMTime(value: Int64(stillSeconds * framesPerSecond), timescale: Int32(framesPerSecond))

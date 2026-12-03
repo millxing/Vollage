@@ -49,13 +49,19 @@ struct NativeCanvas: View {
         .toolbar {
             Button("Add Videos", systemImage: "plus") { model.chooseVideos() }.help(ToolbarHelp.addVideos).disabled(!model.canEdit)
             Button(model.paused ? "Play All" : "Pause All", systemImage: model.paused ? "play.fill" : "pause.fill") { model.togglePlayback() }.help(ToolbarHelp.playback)
+            Button(model.recording == nil ? "Record Output…" : "Stop Recording",
+                   systemImage: model.recording == nil ? "record.circle" : "stop.circle.fill") {
+                model.toggleRecording()
+            }
+            .help(ToolbarHelp.recording)
+            .disabled(model.recording == nil && model.busy)
             Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }.disabled(model.undoStack.isEmpty || !model.canEdit).help(ToolbarHelp.undo)
             Button("Shuffle", systemImage: "shuffle") { model.shuffle() }.disabled(model.folder.isEmpty || model.busy).help(ToolbarHelp.shuffle)
             Spacer()
             Menu {
                 Button("Save Project") { model.saveProject() }.keyboardShortcut("s")
                 Button("Save Project As…") { model.saveProject(copy: true) }.keyboardShortcut("s", modifiers: [.command, .shift])
-                Button(model.resizingOutput ? "Done Resizing Output Frame" : "Resize Output Frame") { model.toggleOutputResize() }.disabled(!model.canEdit || model.recording != nil)
+                OutputFrameMenu(model: model)
                 Button("Save Screenshot…") { model.screenshot() }
                 Button(model.recording == nil ? "Record Output…" : "Stop Recording") { model.toggleRecording() }
             } label: { Label("Save and Output", systemImage: "square.and.arrow.down") }.accessibilityLabel("Save and Output").help(ToolbarHelp.output)
@@ -77,5 +83,32 @@ struct NativeCanvas: View {
             await AppHub.restoreOnce()
             await NativeChecks.runIfRequested(model)
         }
+    }
+}
+
+struct OutputFrameMenu: View {
+    let model: CanvasModel
+    static let presets = [
+        CGSize(width: 3840, height: 2160), CGSize(width: 3440, height: 1440),
+        CGSize(width: 2560, height: 1440), CGSize(width: 1920, height: 1200),
+        CGSize(width: 2048, height: 2048), CGSize(width: 1024, height: 1024)
+    ]
+
+    var body: some View {
+        Menu("Resize Output Frame") {
+            let document = model.document
+            Button("Current · \(Int(document.canvasWidth)) × \(Int(document.canvasHeight))") {
+                model.setCanvas(document.canvasWidth, document.canvasHeight)
+            }
+            Button("Window Size") { model.setCanvas(0, 0) }
+            ForEach(Self.presets, id: \.self) { size in
+                Button("\(Int(size.width)) × \(Int(size.height))") {
+                    model.setCanvas(size.width, size.height)
+                }
+            }
+            Divider()
+            Button(model.resizingOutput ? "Done Resizing" : "Resize Manually") { model.toggleOutputResize() }
+        }
+        .disabled(!model.canEdit || model.recording != nil)
     }
 }

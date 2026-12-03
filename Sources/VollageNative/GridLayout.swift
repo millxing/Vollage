@@ -80,12 +80,22 @@ extension CanvasModel {
         }
     }
     func setCanvas(_ width: Double, _ height: Double) {
-        guard canEdit, recording == nil else { return }; checkpoint()
-        let before = snapshot()
+        guard canEdit, recording == nil else { return }
         let size = CGSize(width: width > 0 ? width : workspaceSize.width.rounded(), height: width > 0 ? height : workspaceSize.height.rounded())
         guard size.width >= 2, size.height >= 2 else { return }
-        resizeOutput(to: size, origin: CGPoint(x: (before.canvasWidth-size.width)/2, y: (before.canvasHeight-size.height)/2), from: before)
+        resizingOutput = false
+        let sizeChanged = document.canvasWidth != size.width || document.canvasHeight != size.height
+        guard sizeChanged || document.fixedCanvas != (width > 0) else { return }
+        checkpoint()
+        if sizeChanged, document.gridActive, clips.count == 1, clips.first?.state.locked == false {
+            document.canvasWidth = size.width
+            document.canvasHeight = size.height
+            arrange(recordHistory: false)
+        } else if sizeChanged {
+            let before = snapshot()
+            resizeOutput(to: size, origin: CGPoint(x: (before.canvasWidth-size.width)/2, y: (before.canvasHeight-size.height)/2), from: before)
+        }
         document.fixedCanvas = width > 0
-        resizingOutput = false; changed()
+        changed()
     }
 }

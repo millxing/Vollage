@@ -10,17 +10,37 @@ nonisolated struct VideoState: Codable, Equatable, Sendable, Identifiable {
     var x = 0.4, y = 0.4, width = 0.2, height = 0.2
     var aspect = 16.0 / 9
     var speed: Float = 1
+    static let maximumControlSpeed: Float = 4
+    // A quadratic scale puts normal playback at the midpoint and gives slow speeds more travel.
+    var speedSliderPosition: Float {
+        get { min(1, (max(0, speed) / Self.maximumControlSpeed).squareRoot()) }
+        set {
+            let position = min(1, max(0, newValue))
+            speed = (Self.maximumControlSpeed * position * position * 100).rounded() / 100
+        }
+    }
     var volume: Float = 1
     var muted = true, paused = false, mirrored = false, locked = false, pinned = false
     var blend = "normal"
     var time = 0.0
     var orientation: [Double]?
     // Optional storage gives older projects and recovery snapshots an empty stack.
+    var modulation: Modulation?
     var effects: [EffectInstance]?
     static let maximumEffects = 16
     var effectStack: [EffectInstance] {
         get { effects ?? [] }
-        set { effects = newValue.isEmpty ? nil : newValue }
+        set {
+            effects = newValue.isEmpty ? nil : newValue
+            if var value = modulation {
+                let remaining = Set(newValue.map(\.id))
+                value.routes.removeAll { !remaining.contains($0.effect) }
+                value.ccRoutes?.removeAll { !remaining.contains($0.effect) }
+                let used = Set(value.routes.map(\.source))
+                value.sources.removeAll { !used.contains($0.id) }
+                modulation = value.normalized
+            }
+        }
     }
 }
 nonisolated struct SceneState: Codable, Equatable, Sendable {
@@ -30,6 +50,8 @@ nonisolated struct SceneState: Codable, Equatable, Sendable {
     var thumbnail: Data?
 }
 nonisolated struct DocumentState: Codable, Equatable, Sendable {
+    var clock: ClockSettings?
+    static let maximumCanvasSide = 7680.0
     var version = 2
     var videos: [VideoState] = []
     var scenes: [SceneState?] = Array(repeating: nil, count: 9)

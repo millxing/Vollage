@@ -56,6 +56,7 @@ struct AppearanceSettings: View {
             } footer: {
                 Text("System follows your Mac’s appearance. Changes apply to all Vollage windows.")
             }
+            MIDISettingsSection()
         }
         .formStyle(.grouped)
         .frame(width: 520)

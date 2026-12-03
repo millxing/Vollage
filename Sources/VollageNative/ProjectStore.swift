@@ -8,6 +8,10 @@ actor ProjectStore {
         var assets: [[String: Any]] = []
         let hasEffects = state.videos.contains { !$0.effectStack.isEmpty }
             || state.scenes.compactMap { $0 }.contains { $0.videos.contains { !$0.effectStack.isEmpty } }
+        let hasModulation = state.clock != nil || (state.videos + state.scenes.compactMap { $0 }.flatMap(\.videos)).contains { $0.modulation != nil }
+        guard !embeddingMedia || !hasModulation else {
+            throw VollageError.message("The legacy project format does not support clocks or LFOs.")
+        }
         guard !embeddingMedia || !hasEffects else {
             throw VollageError.message("The legacy project format does not support video effects.")
         }
@@ -40,6 +44,9 @@ actor ProjectStore {
                 if !clip.effectStack.isEmpty {
                     window["effects"] = try JSONSerialization.jsonObject(with: effectEncoder.encode(clip.effectStack))
                 }
+                if let modulation = clip.modulation {
+                    window["modulation"] = try JSONSerialization.jsonObject(with: effectEncoder.encode(modulation))
+                }
                 return window
             }
         }
@@ -50,7 +57,10 @@ actor ProjectStore {
             if let data = scene.thumbnail { value["thumbnail"] = "data:image/png;base64," + data.base64EncodedString() }
             return value
         }
-        let manifest: [String: Any] = ["version": embeddingMedia ? 5 : (hasEffects ? 7 : 6), "canvas": ["width": Int(state.canvasWidth), "height": Int(state.canvasHeight), "mode": state.fixedCanvas ? "fixed" : "window"], "windows": current, "assets": assets, "scenes": scenes, "globalPaused": state.paused, "activeScene": state.activeScene, "motion": NSNull(), "folder": ["path": state.folderPath, "count": state.count, "seconds": state.seconds, "auto": state.autoShuffle ?? false]]
+        var manifest: [String: Any] = ["version": embeddingMedia ? 5 : (hasModulation ? 8 : (hasEffects ? 7 : 6)), "canvas": ["width": Int(state.canvasWidth), "height": Int(state.canvasHeight), "mode": state.fixedCanvas ? "fixed" : "window"], "windows": current, "assets": assets, "scenes": scenes, "globalPaused": state.paused, "activeScene": state.activeScene, "motion": NSNull(), "folder": ["path": state.folderPath, "count": state.count, "seconds": state.seconds, "auto": state.autoShuffle ?? false]]
+        if let clock = state.clock {
+            manifest["clock"] = try JSONSerialization.jsonObject(with: effectEncoder.encode(clock))
+        }
         let json = try JSONSerialization.data(withJSONObject: manifest)
         guard json.count <= 64 * 1024 * 1024 else { throw VollageError.message("Project metadata is too large.") }
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).vollage")
@@ -80,7 +90,7 @@ actor ProjectStore {
         let length = header.dropFirst(8).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << ($1.offset * 8) }
         guard length <= 64 * 1024 * 1024, let json = try input.read(upToCount: Int(length)), json.count == length,
               let data = try JSONSerialization.jsonObject(with: json) as? [String: Any],
-              let version = data["version"] as? Int, [1, 4, 5, 6, 7].contains(version),
+              let version = data["version"] as? Int, [1, 4, 5, 6, 7, 8].contains(version),
               let assets = data["assets"] as? [[String: Any]], assets.count <= 10000 else { throw VollageError.message("Unsupported or damaged Vollage project.") }
         let size = try input.seekToEnd(); try input.seek(toOffset: UInt64(12 + length))
         var media: [VideoState] = []
@@ -143,7 +153,7 @@ actor ProjectStore {
         }
         let canvas = data["canvas"] as? [String: Any] ?? [:]
         let w = (canvas["width"] as? Double) ?? 1920, h = (canvas["height"] as? Double) ?? 1080
-        guard w >= 1, h >= 1, w <= 7680, h <= 7680 else { throw VollageError.message("Invalid canvas dimensions.") }
+        guard w >= 1, h >= 1, w <= DocumentState.maximumCanvasSide, h <= DocumentState.maximumCanvasSide else { throw VollageError.message("Invalid canvas dimensions.") }
         let effectDecoder = JSONDecoder()
         func decode(_ value: Any?) throws -> [VideoState] {
             guard let values = value as? [[String: Any]], values.count <= 1000 else { throw VollageError.message("Invalid video list.") }
@@ -163,7 +173,7 @@ actor ProjectStore {
                 clip.mirrored = v["mirrored"] as? Bool ?? false; clip.locked = v["locked"] as? Bool ?? false
                 clip.pinned = v["pinned"] as? Bool ?? (version < 5 && clip.locked)
                 clip.blend = v["blend"] as? String ?? "normal"
-                if version == 7, let effects = v["effects"] {
+                if version >= 7, let effects = v["effects"] {
                     guard let entries = effects as? [[String: Any]], entries.count <= VideoState.maximumEffects,
                           let data = try? JSONSerialization.data(withJSONObject: entries),
                           let stack = try? effectDecoder.decode([EffectInstance].self, from: data),
@@ -172,11 +182,23 @@ actor ProjectStore {
                     }
                     clip.effectStack = stack
                 }
+                if version >= 8, let raw = v["modulation"] {
+                    guard let settings = raw as? [String: Any] else { throw VollageError.message("Invalid LFO settings.") }
+                    let modulation = try effectDecoder.decode(Modulation.self, from: JSONSerialization.data(withJSONObject: settings))
+                    try modulation.validate(stack: clip.effectStack)
+                    clip.modulation = modulation
+                }
                 guard clip.width > 0, clip.height > 0, clip.width * w <= 100000, clip.height * h <= 100000, (0...16).contains(clip.speed), (0...1).contains(clip.volume), clip.time >= 0, ["normal", "screen", "multiply", "difference", "overlay"].contains(clip.blend) else { throw VollageError.message("Invalid video settings.") }
                 return clip
             }
         }
         var result = DocumentState()
+        if version >= 8, let raw = data["clock"] {
+            guard let settings = raw as? [String: Any] else { throw VollageError.message("Invalid project clock.") }
+            let clock = try effectDecoder.decode(ClockSettings.self, from: JSONSerialization.data(withJSONObject: settings))
+            guard (20...400).contains(clock.bpm) else { throw VollageError.message("Invalid project tempo.") }
+            result.clock = clock
+        }
         result.canvasWidth = w; result.canvasHeight = h; result.fixedCanvas = canvas["mode"] as? String == "fixed"
         result.videos = try decode(data["windows"]); result.paused = data["globalPaused"] as? Bool ?? false
         if let scenes = data["scenes"] as? [Any] {
@@ -198,10 +220,12 @@ actor ProjectStore {
         let data = try Data(contentsOf: url)
         if let state = try? JSONDecoder().decode(DocumentState.self, from: data) {
             guard state.version == 2, state.scenes.count == 9, state.canvasWidth.isFinite, state.canvasHeight.isFinite,
-                  (1...7680).contains(state.canvasWidth), (1...7680).contains(state.canvasHeight), (1...100).contains(state.count), (2...3600).contains(state.seconds) else { throw VollageError.message("Invalid native project settings.") }
+                  (1...DocumentState.maximumCanvasSide).contains(state.canvasWidth), (1...DocumentState.maximumCanvasSide).contains(state.canvasHeight), (1...100).contains(state.count), (2...3600).contains(state.seconds) else { throw VollageError.message("Invalid native project settings.") }
+            guard (20...400).contains(state.clock?.bpm ?? 120) else { throw VollageError.message("Invalid project tempo.") }
             for values in [state.videos] + state.scenes.compactMap({ $0?.videos }) {
                 guard values.count <= 1000, Set(values.map(\.id)).count == values.count else { throw VollageError.message("Invalid video identities.") }
                 for clip in values {
+                    try clip.modulation?.validate(stack: clip.effectStack)
                     guard [clip.x, clip.y, clip.width, clip.height, clip.aspect, clip.time].allSatisfy(\.isFinite), clip.width > 0, clip.height > 0, clip.aspect > 0, clip.time >= 0,
                           (0...16).contains(clip.speed), (0...1).contains(clip.volume), FileManager.default.fileExists(atPath: clip.playbackPath) else { throw VollageError.message("Invalid or missing video in native project.") }
                 }

@@ -36,10 +36,18 @@ struct InspectorView: View {
     func toggle(_ title: String, _ path: WritableKeyPath<VideoState, Bool>) -> some View {
         Toggle(title, isOn: Binding(get: { model.selected?.state[keyPath: path] ?? false }, set: { value in model.edit { $0.state[keyPath: path] = value } })).help(title)
     }
-    func slider(_ title: String, _ path: WritableKeyPath<VideoState, Float>, range: ClosedRange<Float>) -> some View {
+    /// `typed` sets the value from a percent that someone types (right-click the label).
+    func slider(_ title: String, _ path: WritableKeyPath<VideoState, Float>, percent: Int, resetValue: Float,
+                maxPercent: Double, typed: @escaping (inout VideoState, Float) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-            Slider(value: Binding(get: { model.selected?.state[keyPath: path] ?? 0 }, set: { value in model.edit { $0.state[keyPath: path] = value } }), in: range, onEditingChanged: { active in if active { model.beginGesture() } else { model.endGesture() } }).accessibilityLabel(title).help(title)
+            Text("\(title) · \(percent)%")
+                .help("Right-click to type a value.")
+                .typedValueEntry(title, hint: "0 – \(Int(maxPercent))%", current: { Double(percent) }) { value in
+                    let clamped = Float(min(maxPercent, max(0, value)).rounded()) / 100
+                    model.edit { typed(&$0.state, clamped) }
+                }
+            Slider(value: Binding(get: { model.selected?.state[keyPath: path] ?? 0 }, set: { value in model.edit { $0.state[keyPath: path] = value } }), in: 0...1, onEditingChanged: { active in if active { model.beginGesture() } else { model.endGesture() } }).accessibilityLabel(title).accessibilityValue("\(percent) percent")
+                .resetOnDoubleClick { model.edit { $0.state[keyPath: path] = resetValue } }
         }
     }
     @ViewBuilder var video: some View {
@@ -64,12 +72,14 @@ struct InspectorView: View {
                                 Text("\(clip.duration, specifier: "%.1f") s")
                             }.monospacedDigit()
                             Slider(value: Binding(get: { playbackTime(clip) }, set: { model.seek($0) }), in: 0...max(0.01, clip.duration), onEditingChanged: { active in if active { model.beginGesture() } else { model.endGesture() } })
-                                .accessibilityLabel("Playback position").accessibilityValue("\(playbackTime(clip), specifier: "%.1f") of \(clip.duration, specifier: "%.1f") seconds").help("Seek within the selected video")
+                                .accessibilityLabel("Playback position").accessibilityValue("\(playbackTime(clip), specifier: "%.1f") of \(clip.duration, specifier: "%.1f") seconds").resetOnDoubleClick { model.seek(0) }
                         }
                     }
                 }
-                slider("Speed · \(Int(clip.state.speed * 100))%", \.speed, range: 0...16)
-                slider("Volume · \(Int(clip.state.volume * 100))%", \.volume, range: 0...1)
+                slider("Speed", \.speedSliderPosition, percent: Int((clip.state.speed * 100).rounded()), resetValue: 0.5,
+                       maxPercent: Double(VideoState.maximumControlSpeed * 100)) { $0.speed = $1 }
+                slider("Volume", \.volume, percent: Int((clip.state.volume * 100).rounded()), resetValue: 1,
+                       maxPercent: 100) { $0.volume = $1 }
                 toggle("Mute", \.muted)
             }
             Divider()
@@ -124,7 +134,7 @@ struct InspectorView: View {
         }
     }
     func playbackTime(_ clip: Clip) -> Double {
-        let time = clip.player.currentTime().seconds
+        let time = clip.playbackPosition
         return time.isFinite ? min(clip.duration, max(0, time)) : 0
     }
     var layers: some View {
@@ -189,6 +199,8 @@ struct InspectorView: View {
     }
     var setup: some View {
         VStack(alignment: .leading, spacing: 16) {
+            section("Project Clock") { ClockControls(model: model) }.disabled(!model.canEdit)
+            Divider()
             section("Source Folder") {
                 Text(model.document.folderPath.isEmpty ? "No folder selected" : model.document.folderPath).lineLimit(3).truncationMode(.middle).textSelection(.enabled).help(model.document.folderPath)
                 Button("Choose Folder…") { model.chooseFolder() }
@@ -208,13 +220,7 @@ struct InspectorView: View {
             }
             Divider()
             section("Canvas") {
-                Picker("Size", selection: Binding(get: { model.document.fixedCanvas ? "\(Int(model.document.canvasWidth))x\(Int(model.document.canvasHeight))" : "window" }, set: { value in
-                    let parts = value.split(separator: "x").compactMap { Double($0) }; model.setCanvas(parts.first ?? 0, parts.last ?? 0)
-                })) {
-                    if model.document.fixedCanvas { Text("Current · \(Int(model.document.canvasWidth)) × \(Int(model.document.canvasHeight))").tag("\(Int(model.document.canvasWidth))x\(Int(model.document.canvasHeight))") }
-                    Text("Window Size").tag("window"); Text("HD · 1280 × 720").tag("1280x720"); Text("Full HD · 1920 × 1080").tag("1920x1080"); Text("4K · 3840 × 2160").tag("3840x2160"); Text("Square · 1080 × 1080").tag("1080x1080"); Text("Portrait · 1080 × 1920").tag("1080x1920")
-                }.disabled(model.recording != nil)
-                Button(model.resizingOutput ? "Done Resizing" : "Resize Output Frame") { model.toggleOutputResize() }.disabled(model.recording != nil)
+                OutputFrameMenu(model: model)
                 Text(model.resizingOutput ? "Drag the white edges or corners. Escape finishes resizing." : "The canvas frame is the area saved to PNG and MP4.").foregroundStyle(.secondary)
                 Text("Output: \(Int(model.document.canvasWidth)) × \(Int(model.document.canvasHeight)) pixels").monospacedDigit()
                 Button("Arrange Grid") { model.arrange() }

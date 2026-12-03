@@ -7,14 +7,14 @@ final class Compositor {
     private lazy var effectPipeline = Result { try EffectFramePipeline() }
     private var retryEffectsAfter = 0.0
 
-    func updateEffects(clips: [Clip], outputSize: CGSize) throws {
+    func updateEffects(clips: [Clip], outputSize: CGSize, beat: Double = 0, cc: CCValues = .empty) throws {
         guard clips.contains(where: {
             $0.effectFrames != nil || $0.state.effectStack.contains(where: \.isEnabled)
         }) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now >= retryEffectsAfter else { return }
         do {
-            try effectPipeline.get().update(clips, outputSize: outputSize)
+            try effectPipeline.get().update(clips, outputSize: outputSize, beat: beat, cc: cc)
         } catch {
             retryEffectsAfter = now + 2
             throw error
