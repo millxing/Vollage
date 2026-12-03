@@ -225,7 +225,13 @@ struct ClockControls: View {
         } else {
             Text("\(model.clock.tempo.formatted(.number.precision(.fractionLength(1)))) BPM · \(model.clock.peerCount) Link peers")
             Toggle("Follow Start/Stop", isOn: binding(\.followStartStop))
-                .help("Freeze beat-synced LFOs when Link transport stops")
+                .help("Freeze beat-synced LFOs and synced videos when Link transport stops")
+            if settings.followStartStop && model.clock.isStopped {
+                Label("Transport stopped. Beat-synced LFOs and videos wait for Live to play. Live sends start and stop only when Start Stop Sync is on in its Link settings.",
+                      systemImage: "pause.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

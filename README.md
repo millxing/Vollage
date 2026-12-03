@@ -52,6 +52,12 @@ Select a clip and open an effect. Click the waveform beside a continuous slider 
 
 For a fresh source checkout, run `git submodule update --init --recursive` before building. Vollage uses Ableton Link 3.1.5 under GPL-2.0-or-later and Asio under the Boost Software License. The build includes their license notices.
 
+## Beat sync
+
+**Sync to Clock** in the Video inspector loops the whole video in time with the project clock (Internal BPM or Ableton Link). **Length** sets the beats for one pass through the video (1 to 64). **Forward** plays from start to end, **Backward** from end to start, and **Pendulum** forward in one pass and backward in the next. The beat sets the position, so the loop starts on the downbeat and follows tempo changes at once. With **Follow Start/Stop**, the video stops when the transport stops. Pause Selected and Pause All keep the frame.
+
+While synced, the clip sound is off and the speed and position sliders are disabled. Vollage first decodes the frames into memory, at most 1920 pixels on the long side and about 768 MB per video. It keeps only the frames that the 30 fps canvas can show in one pass, so a long video in a short loop needs few frames. Still PNGs cannot sync. Loop sections (start and end points) are not supported yet.
+
 ## MIDI CC control
 
 Effect sliders can follow MIDI Control Change messages from VCV Rack, Ableton Live, or a hardware controller.

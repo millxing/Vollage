@@ -26,6 +26,8 @@ nonisolated struct VideoState: Codable, Equatable, Sendable, Identifiable {
     var orientation: [Double]?
     // Optional storage gives older projects and recovery snapshots an empty stack.
     var modulation: Modulation?
+    /// Optional, so projects without beat sync save exactly as before.
+    var beatLoop: BeatLoop?
     var effects: [EffectInstance]?
     static let maximumEffects = 16
     var effectStack: [EffectInstance] {

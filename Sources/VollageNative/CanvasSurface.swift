@@ -64,6 +64,7 @@ final class CanvasView: NSView {
                 let document = self.model.document
                 let outputSize = CGSize(width: document.canvasWidth, height: document.canvasHeight)
                 let beat = self.model.clock.sample(document.clock ?? ClockSettings(), now: now)
+                for clip in self.model.clips { clip.follow(beat: beat, tempo: self.model.clock.tempo) }
                 let cc = MIDIInput.shared.snapshot(now: now)
                 do { try self.model.compositor.updateEffects(clips: self.model.clips, outputSize: outputSize, beat: beat, cc: cc) }
                 catch { self.model.status = "Video effects paused: \(error.localizedDescription)" }

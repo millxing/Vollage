@@ -8,9 +8,9 @@ actor ProjectStore {
         var assets: [[String: Any]] = []
         let hasEffects = state.videos.contains { !$0.effectStack.isEmpty }
             || state.scenes.compactMap { $0 }.contains { $0.videos.contains { !$0.effectStack.isEmpty } }
-        let hasModulation = state.clock != nil || (state.videos + state.scenes.compactMap { $0 }.flatMap(\.videos)).contains { $0.modulation != nil }
+        let hasModulation = state.clock != nil || (state.videos + state.scenes.compactMap { $0 }.flatMap(\.videos)).contains { $0.modulation != nil || $0.beatLoop != nil }
         guard !embeddingMedia || !hasModulation else {
-            throw VollageError.message("The legacy project format does not support clocks or LFOs.")
+            throw VollageError.message("The legacy project format does not support clocks, LFOs or beat sync.")
         }
         guard !embeddingMedia || !hasEffects else {
             throw VollageError.message("The legacy project format does not support video effects.")
@@ -46,6 +46,9 @@ actor ProjectStore {
                 }
                 if let modulation = clip.modulation {
                     window["modulation"] = try JSONSerialization.jsonObject(with: effectEncoder.encode(modulation))
+                }
+                if let beatLoop = clip.beatLoop {
+                    window["beatLoop"] = try JSONSerialization.jsonObject(with: effectEncoder.encode(beatLoop))
                 }
                 return window
             }
@@ -188,6 +191,12 @@ actor ProjectStore {
                     try modulation.validate(stack: clip.effectStack)
                     clip.modulation = modulation
                 }
+                if version >= 8, let raw = v["beatLoop"] {
+                    guard let settings = raw as? [String: Any],
+                          let loop = try? effectDecoder.decode(BeatLoop.self, from: JSONSerialization.data(withJSONObject: settings)),
+                          loop.isValid else { throw VollageError.message("Invalid beat sync settings.") }
+                    clip.beatLoop = loop
+                }
                 guard clip.width > 0, clip.height > 0, clip.width * w <= 100000, clip.height * h <= 100000, (0...16).contains(clip.speed), (0...1).contains(clip.volume), clip.time >= 0, ["normal", "screen", "multiply", "difference", "overlay"].contains(clip.blend) else { throw VollageError.message("Invalid video settings.") }
                 return clip
             }
@@ -226,6 +235,7 @@ actor ProjectStore {
                 guard values.count <= 1000, Set(values.map(\.id)).count == values.count else { throw VollageError.message("Invalid video identities.") }
                 for clip in values {
                     try clip.modulation?.validate(stack: clip.effectStack)
+                    guard clip.beatLoop?.isValid ?? true else { throw VollageError.message("Invalid beat sync settings.") }
                     guard [clip.x, clip.y, clip.width, clip.height, clip.aspect, clip.time].allSatisfy(\.isFinite), clip.width > 0, clip.height > 0, clip.aspect > 0, clip.time >= 0,
                           (0...16).contains(clip.speed), (0...1).contains(clip.volume), FileManager.default.fileExists(atPath: clip.playbackPath) else { throw VollageError.message("Invalid or missing video in native project.") }
                 }

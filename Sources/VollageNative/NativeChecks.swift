@@ -74,6 +74,7 @@ enum NativeChecks {
         }
         MIDIChecks.modelChecks(check: check)
         await SliderInputChecks.run(check: check)
+        await BeatLoopChecks.run(root: root, check: check)
         let appearance = AppearanceStore.shared
         let previousMode = appearance.mode
         for mode in AppAppearance.allCases {
@@ -348,6 +349,15 @@ enum NativeChecks {
                 await wait(); await capture("\(directory)/output-frame-\(mode).png", model, check)
             }
             model.resizingOutput = false
+            // The Video panel with beat sync on shows its length, direction and status.
+            model.panel = "Video"; model.edit { $0.state.beatLoop = BeatLoop(beats: 4, direction: .pendulum) }
+            for mode in ["light", "dark"] {
+                NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
+                // Dark mode shows the message for a paused synced video.
+                if mode == "dark" { model.edit { $0.state.paused = true } }
+                await wait(1); await capture("\(directory)/video-sync-\(mode).png", model, check)
+            }
+            model.edit { $0.state.beatLoop = nil; $0.state.paused = false }
             if env["VOLLAGE_REVIEW"] == "1" { await ReviewEvidence.capture(model, directory: directory, check: check) }
             model.performing = true; await wait(); await capture("\(directory)/clean.png", model, check); model.performing = false
         }

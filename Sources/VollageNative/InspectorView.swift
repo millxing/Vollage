@@ -73,11 +73,14 @@ struct InspectorView: View {
                             }.monospacedDigit()
                             Slider(value: Binding(get: { playbackTime(clip) }, set: { model.seek($0) }), in: 0...max(0.01, clip.duration), onEditingChanged: { active in if active { model.beginGesture() } else { model.endGesture() } })
                                 .accessibilityLabel("Playback position").accessibilityValue("\(playbackTime(clip), specifier: "%.1f") of \(clip.duration, specifier: "%.1f") seconds").resetOnDoubleClick { model.seek(0) }
+                                .disabled(clip.isBeatSynced)
                         }
                     }
                 }
+                BeatSyncControls(model: model, clip: clip)
                 slider("Speed", \.speedSliderPosition, percent: Int((clip.state.speed * 100).rounded()), resetValue: 0.5,
                        maxPercent: Double(VideoState.maximumControlSpeed * 100)) { $0.speed = $1 }
+                    .disabled(clip.isBeatSynced)
                 slider("Volume", \.volume, percent: Int((clip.state.volume * 100).rounded()), resetValue: 1,
                        maxPercent: 100) { $0.volume = $1 }
                 toggle("Mute", \.muted)
