@@ -5,6 +5,7 @@ import AppKit
 enum ToolbarHelp {
     static let addVideos = "Add videos (⌘I)"
     static let playback = "Play or pause the composition (Space)"
+    static let recording = "Start or stop recording the output to an MP4 file (V)"
     static let undo = "Undo (⌘Z)"
     static let shuffle = "Shuffle unlocked videos (⇧G)"
     static let output = "Save projects, PNG screenshots, or MP4 recordings"
@@ -17,6 +18,7 @@ enum ToolbarHelp {
         switch label {
         case "Add Videos": addVideos
         case "Play All", "Pause All": playback
+        case "Record Output…", "Stop Recording": recording
         case "Undo": undo
         case "Shuffle": shuffle
         case "Save and Output": output

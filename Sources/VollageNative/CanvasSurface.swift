@@ -12,6 +12,8 @@ struct CanvasSurface: NSViewRepresentable {
 }
 final class CanvasView: NSView {
     let model: CanvasModel
+    private let picture = CALayer()
+    private let guides = CanvasGuides()
     var timer: Timer?
     var keyMonitor: Any?
     var accessibleClips: [CanvasClipAccessibility] = []
@@ -31,10 +33,19 @@ final class CanvasView: NSView {
         corners(box) + [CGPoint(x: box.midX, y: box.minY), CGPoint(x: box.maxX, y: box.midY), CGPoint(x: box.midX, y: box.maxY), CGPoint(x: box.minX, y: box.midY)]
     }
     override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     init(_ model: CanvasModel) {
         self.model = model; super.init(frame: .zero)
         wantsLayer = true
+        // Keep the letterbox color independent of per-frame drawing when the window changes displays.
+        layer?.backgroundColor = NSColor.darkGray.cgColor
+        layer?.addSublayer(picture)
+        guides.frame = bounds
+        guides.autoresizingMask = [.width, .height]
+        guides.wantsLayer = true
+        guides.setAccessibilityElement(false)
+        addSubview(guides)
         registerForDraggedTypes([.fileURL])
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let handled = MainActor.assumeIsolated {
@@ -52,7 +63,9 @@ final class CanvasView: NSView {
                 self.model.tick(min(0.2, now - self.previousTick)); self.previousTick = now
                 let document = self.model.document
                 let outputSize = CGSize(width: document.canvasWidth, height: document.canvasHeight)
-                do { try self.model.compositor.updateEffects(clips: self.model.clips, outputSize: outputSize) }
+                let beat = self.model.clock.sample(document.clock ?? ClockSettings(), now: now)
+                let cc = MIDIInput.shared.snapshot(now: now)
+                do { try self.model.compositor.updateEffects(clips: self.model.clips, outputSize: outputSize, beat: beat, cc: cc) }
                 catch { self.model.status = "Video effects paused: \(error.localizedDescription)" }
                 if let recorder = self.model.recording, !recorder.isFinishing {
                     do { try recorder.append(self.model.clips, compositor: self.model.compositor) }
@@ -82,16 +95,22 @@ final class CanvasView: NSView {
     }
     override func layout() { super.layout(); model.workspaceChanged(bounds.size) }
     func rect(_ state: VideoState) -> CGRect { CGRect(x: canvas.minX + state.x * canvas.width, y: canvas.minY + state.y * canvas.height, width: state.width * canvas.width, height: state.height * canvas.height) }
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.darkGray.setFill(); bounds.fill()
-        guard canvas.width > 0, canvas.height > 0 else { return }
+    override func updateLayer() {
+        guides.needsDisplay = true
         let size = CGSize(width: canvas.width.rounded(), height: canvas.height.rounded())
+        guard size.width > 0, size.height > 0 else { picture.contents = nil; return }
         // Draw 1:1 at a whole-point position, so the picture is never resampled by a fraction of a pixel.
         let target = CGRect(x: canvas.minX.rounded(), y: canvas.minY.rounded(), width: size.width, height: size.height)
         let image = model.compositor.image(clips: model.clips, size: size)
-        if let cg = model.compositor.context.createCGImage(image, from: CGRect(origin: .zero, size: size)) {
-            NSImage(cgImage: cg, size: size).draw(in: target, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-        }
+        // Present a tagged image directly, so each frame uses the same color space on every display.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.frame = convertToLayer(target)
+        picture.contents = model.compositor.context.createCGImage(image, from: CGRect(origin: .zero, size: size),
+                                                                 format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        CATransaction.commit()
+    }
+    fileprivate func drawGuides() {
         guard !model.performing else { return }
         NSGraphicsContext.saveGraphicsState(); NSBezierPath(rect: canvas).addClip()
         for clip in model.selection where !editingOutput {
@@ -219,8 +238,8 @@ final class CanvasView: NSView {
         case "m": model.edit { $0.state.mirrored.toggle() }
         case "c": model.duplicate()
         case "d", "\u{7f}", "\u{8}": model.removeSelection()
-        case "+", "=": model.edit { $0.state.speed = min(16, $0.state.speed + 0.25) }
-        case "-": model.edit { $0.state.speed = max(0, $0.state.speed - 0.25) }
+        case "+", "=": model.edit { $0.state.speed = min(VideoState.maximumControlSpeed, $0.state.speed + 0.25) }
+        case "-": model.edit { $0.state.speed = min(VideoState.maximumControlSpeed, max(0, $0.state.speed - 0.25)) }
         case "[": model.edit { $0.state.volume = max(0, $0.state.volume - 0.1) }
         case "]": model.edit { $0.state.volume = min(1, $0.state.volume + 0.1) }
         case "a": model.layer(true)
@@ -285,6 +304,12 @@ final class CanvasView: NSView {
         guard model.canEdit, let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else { return false }
         model.add(urls); return true
     }
+}
+
+private final class CanvasGuides: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { (superview as? CanvasView)?.drawGuides() }
 }
 
 // Expose each composited video to assistive technology; drawing alone creates no AX objects.

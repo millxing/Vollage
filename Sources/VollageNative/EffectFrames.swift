@@ -11,7 +11,7 @@ final class EffectFrames {
     let height: Int
     private(set) var image: CIImage?
     private var lastSample: UInt64?
-    private var lastStack: [EffectInstance] = []
+    private(set) var lastStack: [EffectInstance] = []
     private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     init(engine: EffectEngine, width: Int, height: Int) throws {
@@ -32,7 +32,7 @@ final class EffectFrames {
     }
 
     func encode(
-        source: CIImage, sample: UInt64, time: Double, effects: [EffectInstance],
+        source: CIImage, sample: UInt64, time: Double, loopDuration: Double, effects: [EffectInstance],
         engine: EffectEngine, context: CIContext, command: MTLCommandBuffer
     ) throws -> (CVPixelBuffer, CVMetalTexture)? {
         guard lastSample != sample || lastStack != effects else { return nil }
@@ -50,7 +50,7 @@ final class EffectFrames {
         destination.isFlipped = true
         destination.colorSpace = Self.colorSpace
         _ = try context.startTask(toRender: input, from: bounds, to: destination, at: .zero)
-        try renderer.encode(effects, time: time, isNewFrame: lastSample != sample, output: target, into: command)
+        try renderer.encode(effects, time: time, loopDuration: loopDuration, isNewFrame: lastSample != sample, output: target, into: command)
         lastSample = sample
         lastStack = effects
         return (pixel, reference)
@@ -73,7 +73,7 @@ final class EffectFramePipeline {
         context = CIContext(mtlCommandQueue: engine.queue, options: [.cacheIntermediates: false])
     }
 
-    func update(_ clips: [Clip], outputSize: CGSize) throws {
+    func update(_ clips: [Clip], outputSize: CGSize, beat: Double, cc: CCValues = .empty) throws {
         var inputs: [(clip: Clip, source: CIImage, stack: [EffectInstance], width: Double, height: Double, bytes: Double)] = []
         for clip in clips {
             let stack = clip.state.effectStack.filter(\.isEnabled)
@@ -88,7 +88,8 @@ final class EffectFramePipeline {
             let bytesPerPixel = stack.reduce(40) { bytes, effect in
                 bytes + effect.kind.historyDepth * 4 + (effect.kind.usesAccumulator ? 2 * 8 : 0)
             }
-            inputs.append((clip, source, stack, width, height, width * height * Double(bytesPerPixel)))
+            let resolved = clip.state.modulation?.resolve(stack, time: clip.frameTime, duration: clip.duration, beat: beat, cc: cc) ?? stack
+            inputs.append((clip, source, resolved, width, height, width * height * Double(bytesPerPixel)))
         }
         guard !inputs.isEmpty, let command = engine.queue.makeCommandBuffer() else { return }
 
@@ -105,7 +106,7 @@ final class EffectFramePipeline {
                 }
                 guard let frames = input.clip.effectFrames else { continue }
                 if let (pixel, reference) = try frames.encode(
-                    source: input.source, sample: input.clip.frameSerial, time: input.clip.frameTime,
+                    source: input.source, sample: input.clip.frameSerial, time: input.clip.frameTime, loopDuration: input.clip.effectLoopDuration,
                     effects: input.stack, engine: engine, context: context, command: command
                 ) {
                     pending.append((frames, pixel, reference))

@@ -24,6 +24,12 @@ if [[ "$name" != Vollage ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleDocumentTypes:0:LSHandlerRank Alternate" "$plist"
 fi
+licenses="$app/Contents/Resources/Licenses"
+mkdir -p "$licenses"
+cp "$here/LICENSE" "$licenses/Vollage-GPL-3.0.txt"
+cp "$here/Vendor/link/LICENSE.md" "$licenses/Ableton-Link.md"
+cp "$here/Vendor/link/GNU-GPL-v2.0.md" "$licenses/"
+cp "$here/Vendor/link/modules/asio-standalone/asio/LICENSE_1_0.txt" "$licenses/Asio.txt"
 cp "$here/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$app"
 mkdir -p "$install_dir"

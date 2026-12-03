@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import AVFoundation
 
 @Observable final class CanvasModel {
+    let clock = ProjectClock()
     let id = UUID()
     var clips: [Clip] = []
     var selectedIDs = Set<String>()
@@ -140,6 +141,7 @@ import AVFoundation
     func add(_ urls: [URL]) { guard canEdit else { return }; importing = Task { await importVideos(urls) } }
     func importVideos(_ urls: [URL]) async {
         guard !busy else { return }; busy = true; defer { busy = false }
+        let singlePNG = clips.isEmpty && urls.count == 1 && recording == nil ? ImageMedia.pngCanvasSize(urls[0]) : nil
         var ready: [VideoState] = []; var failures: [String] = []
         for (i, url) in urls.enumerated() {
             if Task.isCancelled { return }; status = "Preparing video \(i + 1) of \(urls.count)…"
@@ -147,7 +149,26 @@ import AVFoundation
             catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
         }
         guard !Task.isCancelled else { return }
-        if !ready.isEmpty { checkpoint(); clips += ready.map { Clip($0, globalPaused: paused) }; arrange(recordHistory: false); changed(); refreshRatings() }
+        if !ready.isEmpty {
+            checkpoint()
+            if let size = singlePNG, clips.isEmpty, recording == nil {
+                document.fixedCanvas = true
+                document.canvasWidth = size.width
+                document.canvasHeight = size.height
+                document.gridActive = false
+                ready[0].x = 0
+                ready[0].y = 0
+                ready[0].width = 1
+                ready[0].height = 1
+                ready[0].aspect = size.width / size.height
+                clips.append(Clip(ready[0], globalPaused: paused))
+            } else {
+                clips += ready.map { Clip($0, globalPaused: paused) }
+                arrange(recordHistory: false)
+            }
+            changed()
+            refreshRatings()
+        }
         status = ""
         if !failures.isEmpty { error = failures.joined(separator: "\n") }
     }
@@ -181,7 +202,7 @@ import AVFoundation
             if Task.isCancelled { return }; status = "Preparing shuffle \(ready.count + 1) of \(needed)…"
             do {
                 var value = try await MediaLibrary.shared.prepare(url)
-                if ready.count < slots.count { let old = slots[ready.count].snapshot(); value.x = old.x; value.y = old.y; value.width = old.width; value.height = old.height; value.speed = old.speed; value.volume = old.volume; value.muted = old.muted; value.paused = old.paused; value.mirrored = old.mirrored; value.blend = old.blend; value.effectStack = old.effectStack }
+                if ready.count < slots.count { let old = slots[ready.count].snapshot(); value.x = old.x; value.y = old.y; value.width = old.width; value.height = old.height; value.speed = old.speed; value.volume = old.volume; value.muted = old.muted; value.paused = old.paused; value.mirrored = old.mirrored; value.blend = old.blend; value.effectStack = old.effectStack; value.modulation = old.modulation }
                 if let recording { try await recording.cacheAudio([value]) }
                 ready.append(value)
             } catch { status = "Skipped \(url.lastPathComponent)" }

@@ -88,6 +88,7 @@ private struct KernelInfo {
     var filled: UInt32 = 1
     let time: Float
     var hasPrevious: UInt32 = 0
+    let loopDuration: Float
 }
 
 /// One renderer per video. Frame history and feedback belong to each effect instance.
@@ -134,7 +135,7 @@ public final class EffectRenderer {
     }
 
     public func encode(
-        _ effects: [EffectInstance], time: Double, isNewFrame: Bool,
+        _ effects: [EffectInstance], time: Double, loopDuration: Double = 0, isNewFrame: Bool,
         output: MTLTexture, into command: MTLCommandBuffer
     ) throws {
         let ids = effects.map(\.id)
@@ -160,7 +161,7 @@ public final class EffectRenderer {
         var pendingMask: MTLTexture?
         for effect in effects {
             let state = states[effect.id]!
-            var info = KernelInfo(width: UInt32(input.width), height: UInt32(input.height), time: Float(time))
+            var info = KernelInfo(width: UInt32(input.width), height: UInt32(input.height), time: Float(time), loopDuration: Float(loopDuration))
             if let history = state.history {
                 // History keeps every Nth decoded frame, so the scan can reach several seconds back.
                 let skip = max(1, Int(effect.value("skip")))

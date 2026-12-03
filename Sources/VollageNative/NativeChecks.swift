@@ -27,7 +27,7 @@ enum NativeChecks {
         }
         func checkToolbarHelp() {
             let items = (model.window?.toolbar?.items ?? []).filter { ToolbarHelp.text(for: $0.label) != nil }
-            check(items.count == 9, "all nine toolbar actions are present")
+            check(items.count == 10, "all ten toolbar actions are present")
             for item in items {
                 let expected = ToolbarHelp.text(for: item.label)
                 check(item.toolTip == expected && item.view?.toolTip == expected, "native hover help: \(item.label)")
@@ -72,6 +72,8 @@ enum NativeChecks {
             }
             exit(failures == 0 ? 0 : 1)
         }
+        MIDIChecks.modelChecks(check: check)
+        await SliderInputChecks.run(check: check)
         let appearance = AppearanceStore.shared
         let previousMode = appearance.mode
         for mode in AppAppearance.allCases {
@@ -82,6 +84,19 @@ enum NativeChecks {
         appearance.mode = .dark
         check(AppearanceStore(defaults: testDefaults).mode == .dark, "appearance preference survives store reload")
         appearance.mode = previousMode
+        let original = model.snapshot()
+        let png = root.appendingPathComponent("portrait-odd.png")
+        await model.importVideos([png])
+        check(model.document.fixedCanvas && model.document.canvasWidth == 513 && model.document.canvasHeight == 769,
+              "blank canvas adopts original odd-sized PNG dimensions")
+        let full = model.clips.first?.state
+        check(full?.x == 0 && full?.y == 0 && full?.width == 1 && full?.height == 1, "first PNG fills output edge to edge")
+        await model.importVideos([root.appendingPathComponent("still.png")])
+        check(model.clips.count == 2 && model.document.canvasWidth == 513 && model.document.canvasHeight == 769,
+              "adding another PNG keeps the existing output size")
+        model.undo()
+        model.undo()
+        check(model.clips.isEmpty && model.document == original, "undo restores the blank canvas and its output settings")
         await model.importVideos([root.appendingPathComponent("red.mp4"), root.appendingPathComponent("blue.mp4")])
         await wait(1)
         checkToolbarHelp()

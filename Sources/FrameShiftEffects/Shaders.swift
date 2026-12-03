@@ -12,7 +12,23 @@ struct Info {
     uint filled;    // frames in the ring (>= 1)
     float time;     // clip time in seconds
     uint hasPrev;   // prev holds a real accumulator
+    float loopDuration; // positive for still PNGs
 };
+
+// Fit whole revolutions to the PNG timeline. Zero speed holds its original phase.
+static float loopTurns(constant Info &info, float hz) {
+    if (hz == 0.0) return 0.0;
+    return fract(info.time / info.loopDuration) * max(1.0, round(hz * info.loopDuration));
+}
+
+// Travel around a circle at the requested noise-space speed, starting at the origin.
+static float2 noiseOrbit(constant Info &info, float speed) {
+    const float tau = 2.0 * M_PI_F;
+    float turns = max(1.0, floor(speed * info.loopDuration / tau));
+    float angle = tau * turns * fract(info.time / info.loopDuration);
+    float radius = speed * info.loopDuration / (tau * turns);
+    return radius * float2(sin(angle), 1.0 - cos(angle));
+}
 
 constexpr sampler lin(coord::normalized, address::clamp_to_edge, filter::linear);
 constexpr sampler mirror(coord::normalized, address::mirrored_repeat, filter::linear);
@@ -151,7 +167,7 @@ kernel void k_timeDisplacement(EFFECT_ARGS) {
     float depth = p[1];
     float t = info.time * p[3];
     float m;
-    if (map == 0) m = fbm(uv * p[2] * float2(size.x / size.y, 1.0) + float2(t, t * 0.7));
+    if (map == 0) m = fbm(uv * p[2] * float2(size.x / size.y, 1.0) + (info.loopDuration > 0 ? noiseOrbit(info, p[3]) : float2(t, t * 0.7)));
     else if (map == 1) m = uv.y;
     else if (map == 2) m = uv.x;
     else if (map == 3) m = saturate(length(uv - 0.5) * 1.4142);
@@ -200,7 +216,7 @@ kernel void k_rollingShutter(EFFECT_ARGS) {
     bool rows = p[0] < 0.5;
     float pos = rows ? uv.y : uv.x;
     float2 s = uv;
-    float jitter = (noise(float2(pos * 40.0, info.time * 3.0)) - 0.5) * p[2] * 0.04;
+    float jitter = (noise((info.loopDuration > 0 ? float2(pos * 40.0, 0) + noiseOrbit(info, 3.0).yx : float2(pos * 40.0, info.time * 3.0))) - 0.5) * p[2] * 0.04;
     if (rows) s.x += jitter; else s.y += jitter;
     dst.write(pastSmooth(hist, info, s, pos * p[1]), gid);
 }
@@ -225,7 +241,7 @@ kernel void k_temporalKaleidoscope(EFFECT_ARGS) {
     float2 c = (uv - 0.5) * float2(aspect, 1.0);
     float r = length(c);
     float seg = 2.0 * M_PI_F / max(p[0], 2.0);
-    float a = atan2(c.y, c.x) + p[2] * M_PI_F / 180.0 + info.time * p[3] * 2.0;
+    float a = atan2(c.y, c.x) + p[2] * M_PI_F / 180.0 + (info.loopDuration > 0 ? 2.0 * M_PI_F * loopTurns(info, p[3] / M_PI_F) : info.time * p[3] * 2.0);
     a = a - 2.0 * M_PI_F * floor(a / (2.0 * M_PI_F));
     float index = floor(a / seg);
     float local = a - index * seg;
@@ -244,8 +260,9 @@ kernel void k_scanlineDistortion(EFFECT_ARGS) {
     float t = info.time * p[5];
     int pattern = int(p[1]);
     float o;
+    if (info.loopDuration > 0 && pattern != 1) t = loopTurns(info, p[5]);
     if (pattern == 0) o = sin(pos * p[3] * 6.2832 + t * 6.2832);
-    else if (pattern == 1) o = noise(float2(pos * p[3], t)) * 2.0 - 1.0;
+    else if (pattern == 1) o = noise(info.loopDuration > 0 ? float2(pos * p[3], 0) + noiseOrbit(info, p[5]).yx : float2(pos * p[3], t)) * 2.0 - 1.0;
     else o = (hash1(line + floor(t * 12.0) * 13.0) * 2.0 - 1.0) * step(0.7, hash1(line * 3.1 + floor(t * 12.0)));
     float2 s = uv;
     if (rows) s.x += o * p[2]; else s.y += o * p[2];
@@ -326,10 +343,17 @@ kernel void k_displacementMap(EFFECT_ARGS) {
     float t = info.time * p[3];
     float2 q = uv * p[2] * float2(size.x / size.y, 1.0);
     float2 d;
-    if (source == 0) d = float2(fbm(q + float2(t, 0.0)), fbm(q + float2(5.2, 1.3 - t))) * 2.0 - 1.0;
-    else if (source == 1) d = float2(sin(q.y * 6.2832 + t * 6.2832), cos(q.x * 6.2832 + t * 4.0));
+    if (source == 0) {
+        float2 offset = info.loopDuration > 0 ? noiseOrbit(info, p[3]) : float2(t, 0);
+        d = float2(fbm(q + offset), fbm(q + float2(5.2, 1.3) + float2(offset.y, -offset.x))) * 2.0 - 1.0;
+    } else if (source == 1) {
+        float x = info.loopDuration > 0 ? loopTurns(info, p[3]) * 2.0 * M_PI_F : t * 6.2832;
+        float y = info.loopDuration > 0 ? loopTurns(info, p[3] * 4.0 / (2.0 * M_PI_F)) * 2.0 * M_PI_F : t * 4.0;
+        d = float2(sin(q.y * 6.2832 + x), cos(q.x * 6.2832 + y));
+    }
     else if (source == 2) {
         float2 c = (uv - 0.5) * float2(size.x / size.y, 1.0);
+        if (info.loopDuration > 0) t = loopTurns(info, p[3]);
         float w = sin(length(c) * p[2] * 12.0 - t * 6.2832);
         d = normalize(c + 1e-5) * w;
     } else {

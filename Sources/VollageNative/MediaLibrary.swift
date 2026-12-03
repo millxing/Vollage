@@ -38,7 +38,8 @@ actor MediaLibrary {
         var playback = url
         if ImageMedia.isImage(url) {
             // Pictures and GIFs become a short looping video kept in the conversion cache.
-            let key = Self.digest("image1:\(url.path):\(attrs[.size] ?? 0):\(attrs[.modificationDate] ?? "")")
+            let version = url.pathExtension.lowercased() == "png" ? "png-\(ImageMedia.pngSeconds)s" : "image1"
+            let key = Self.digest("\(version):\(url.path):\(attrs[.size] ?? 0):\(attrs[.modificationDate] ?? "")")
             let directory = Self.root.appendingPathComponent("converted")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             playback = directory.appendingPathComponent(key + ".mp4")
@@ -46,7 +47,10 @@ actor MediaLibrary {
                 let temporary = directory.appendingPathComponent(UUID().uuidString + ".mp4")
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 try await ImageMedia.convert(url, to: temporary)
-                try FileManager.default.moveItem(at: temporary, to: playback)
+                // A concurrent import can finish while the conversion is suspended.
+                if !FileManager.default.fileExists(atPath: playback.path) {
+                    try FileManager.default.moveItem(at: temporary, to: playback)
+                }
             }
         } else if !(try await AVURLAsset(url: url).load(.isPlayable)) {
             let key = Self.digest("\(url.path):\(attrs[.size] ?? 0):\(attrs[.modificationDate] ?? "")")

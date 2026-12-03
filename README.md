@@ -36,13 +36,36 @@ Open **Vollage > Settings…** (Command-comma) or click the toolbar gear. Choose
 
 Add videos or drag files from Finder onto the canvas. MP4, M4V, MOV, MKV, WMV, FLV, AVI and WebM are accepted. AVFoundation is tried first; unsupported media is converted locally using FFmpeg at `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg`. Originals remain unchanged. Corrupt or protected files may still fail.
 
-Pictures and GIFs work too: drop PNG, JPEG, HEIC or GIF files onto the canvas like any video. A still picture becomes a five-second looping clip. A GIF keeps its frame timing. Transparent areas turn black. Pictures larger than 2560 pixels are shrunk. Effects that need motion (for example Slit-Scan or Motion Trails) do nothing on a still picture; Video Feedback, Displacement Map, Scanline Distortion, Pixel Sort and Temporal Kaleidoscope do. Folder shuffle uses videos only. The converted clip is cached in Application Support; the original file stays unchanged.
+Pictures and GIFs work too: drop PNG, JPEG, HEIC or GIF files onto the canvas like any video. Adding one PNG to an empty canvas sets the output to its pixel dimensions and fills the frame. Images over the 7680-pixel output limit are fitted proportionally. A still PNG starts with a ten-second loop at normal speed. Animated effects share a loop length based on their settings, up to two minutes. The Video timeline shows that length. Displacement Map noise follows a closed path, and its waves complete whole cycles. Feedback and frame-history effects can need a warm-up pass. MP4 recording still runs from the moment you start it until you press Stop. Other still pictures loop every five seconds. A GIF keeps its frame timing. Transparent areas turn black. Pictures larger than 2560 pixels are shrunk. Effects that need motion (for example Slit-Scan or Motion Trails) do nothing on a still picture; Video Feedback, Displacement Map, Scanline Distortion, Pixel Sort and Temporal Kaleidoscope do. Folder shuffle uses videos only. The converted clip is cached in Application Support; the original file stays unchanged.
 
 Click a video to select it; Shift-click extends or toggles selection. Drag selected videos together. Drag any selected corner to scale the group's sizes and spacing around the opposite corner. Position-locked members stay fixed. Selection does not change stacking order. Layers gives access to covered videos.
 
-The Video inspector provides individual play/pause, scrubbing, speed 0–1600%, volume, mute, mirror, five blend modes, keep/position locks, double size, layer order, duplicate, delete, source rating, external-player opening and Reveal in Finder. Playback/effect controls apply to all selected videos. The timeline and rating apply to a single video.
+The Video inspector provides individual play/pause, scrubbing, speed from 0% to 400% with 100% at the slider midpoint, volume, mute, mirror, five blend modes, keep/position locks, double size, layer order, duplicate, delete, source rating, external-player opening and Reveal in Finder. Double-click a slider to reset it. Speed and volume return to 100%, the timeline returns to the start, each effect slider returns to its own default, and a modulation depth returns to its starting depth. To type a value, right-click (or Control-click) the number beside a speed, volume, effect, or depth slider, then press Return. Escape cancels. Typed values stop at the slider limits. Playback/effect controls apply to all selected videos. The timeline and rating apply to a single video.
 
 Undo/redo covers composition edits, scenes, folder settings and transforms; a drag or slider gesture is one history step. The last 50 snapshots are retained. Source ratings live outside the document and are not part of composition undo.
+
+## Effect LFOs and project clock
+
+Select a clip and open an effect. Click the waveform beside a continuous slider and choose **New LFO**. Select the same LFO on another slider to share its wave and timing. Depth is a signed fraction of the parameter range. The slider sets the center. Values stop at the parameter limits.
+
+**Clip Loop** completes a whole number of cycles per clip loop. This is the default for still PNGs. Feedback may need a warm-up pass. **Project Beat** runs across clip loop boundaries and is the default for videos. In **Setup → Project Clock**, select **Internal** to set BPM or **Ableton Link** to follow the shared beat. Enable Link in Live. Enable Start Stop Sync in Live and **Follow Start/Stop** in Vollage to freeze beat-synced modulation when transport stops. Clip playback has its own controls.
+
+For a fresh source checkout, run `git submodule update --init --recursive` before building. Vollage uses Ableton Link 3.1.5 under GPL-2.0-or-later and Asio under the Boost Software License. The build includes their license notices.
+
+## MIDI CC control
+
+Effect sliders can follow MIDI Control Change messages from VCV Rack, Ableton Live, or a hardware controller.
+
+1. Turn on the IAC Driver: open **Audio MIDI Setup**, choose **Window → Show MIDI Studio**, double-click **IAC Driver**, and select **Device is online**.
+2. Send CC to **IAC Driver Bus 1**. In VCV Rack, use **Core → CV-CC** with the **Core MIDI** driver. In Ableton Live, set a MIDI track's **MIDI To** to the IAC bus.
+3. In Vollage, open **Settings → MIDI Control** and set **Input** to the IAC bus.
+4. Click the waveform beside a continuous slider, choose **MIDI CC**, then click **Learn** and move the control. You can also set the controller (0–119) and channel by hand.
+
+**Full Range** (the default) maps CC 0 to the lowest value and CC 127 to the highest. **Around Base** keeps the slider value at CC 64 and moves it by **Depth** at the ends, like an LFO. Until the first value arrives, a route uses the slider value. A setting has one source: an LFO or a CC.
+
+**Settings → MIDI Control** selects one input (no input is selected at first), sets **Smoothing**, and shows the last message. Vollage remembers the input by its CoreMIDI ID and connects again when it comes back. These settings apply to all windows and are not saved in projects. CC routes are saved in projects and scenes.
+
+Limits: CC values have 128 steps. Rack's CV-CC sends only 0 V to +10 V and only when the value changes, so offset a bipolar LFO by +5 V. Vollage reads CC values 30 times per second, so modulation faster than about 15 Hz aliases. Live CC values are in output recordings but not in projects. Integer and picker settings, scene changes by MIDI, and MIDI output are not supported yet. See `docs/MIDI-CC-CONTROL-PLAN.md`.
 
 ## FrameShift effects
 
@@ -76,9 +99,9 @@ Windows display project names and edited state. Closing edited work offers Save,
 
 ## Output
 
-Resize Output Frame (in Setup or Save and Output) shows draggable edges and corners. Resizing changes the output boundary while preserving video pixel sizes and positions, and supports undo/redo. Escape or Done Resizing finishes. New compositions use a fixed Full HD frame independent of the app window. Output dimensions are locked during recording. Window Size fills the available canvas; fixed HD, Full HD, 4K, square and portrait presets preserve an output aspect ratio. Preview, screenshots and recordings share the same Core Image compositor, including mirrored video and Normal, Screen, Multiply, Difference and Overlay blending.
+Resize Output Frame (in Setup or Save and Output) offers Current, Window Size, and six pixel sizes: 3840 × 2160, 3440 × 1440, 2560 × 1440, 1920 × 1200, 2048 × 2048, and 1024 × 1024. Choose Current to fix the frame at its present dimensions, or Resize Manually to drag its edges and corners. Choosing a new size fits a single automatically arranged, unlocked layer into the frame with the usual grid margin. For a hand-placed layer or a multilayer collage, the frame expands or crops around the existing composition. Dragging the frame manually preserves layer pixel sizes. Undo and redo support both methods. Escape or Done Resizing finishes. New compositions use a fixed Full HD frame independent of the app window. Output dimensions are locked during recording. Window Size follows the available canvas as the window changes size. Preview, screenshots and recordings share the same Core Image compositor, including mirrored video and Normal, Screen, Multiply, Difference and Overlay blending.
 
-Save Screenshot writes a PNG at canvas resolution. Record Output streams H.264 video and mixed stereo AAC audio to an MP4. Source audio respects mute, volume, pause and speed. FFmpeg prepares decoded audio in a disk cache; no microphone or screen-recording permission is needed for composition output. A recording badge and Stop control remain available in clean view. Real-time performance depends on media, video count, resolution and hardware; overloaded rendering can drop frames.
+Save Screenshot writes a PNG at canvas resolution. The Record Output button beside Play/Pause opens the MP4 save dialog. Click the same button to stop and save the recording. Record Output streams H.264 video and mixed stereo AAC audio to an MP4. Source audio respects mute, volume, pause and speed. FFmpeg prepares decoded audio in a disk cache; no microphone or screen-recording permission is needed for composition output. A recording badge and Stop control remain available in clean view. Real-time performance depends on media, video count, resolution and hardware; overloaded rendering can drop frames.
 
 Clean View hides editing controls and disables editing. Fullscreen is independent. Playback, shuffle, scene recall, screenshot and recording remain available.
 
@@ -119,6 +142,12 @@ tools/grid-lint.sh
 
 The self-test uses generated color, portrait, rotated and legacy-codec video, plus two audio tones, in `/tmp`. It verifies actual playback, pause, looping, undo/redo, selection edits, locked/free-region grids, pinned shuffle/count changes, automatic shuffle, scenes, ratings, conversion caching, small linked saves, linked media relocation and missing-file handling, portable media without originals, recovery storage, per-pixel blending, and recorded video/audio tracks. It opens a separate embedded-format test export with a frozen legacy storage module in `Tests/Compatibility`, saves it there, and reopens that output and legacy browser-format fixtures natively. It also checks that both source tones reach the recording and captures all inspector tabs in light/dark appearances.
 
+`Vollage --midi-selftest` checks MIDI CC routes, project decoding, the CC parser, smoothing, and delivery through a CoreMIDI virtual source. It opens no window and needs no IAC bus. `tools/effects-test.sh` also sends CC to a paused still and a looping video and checks the rendered result.
+
 `VOLLAGE_DATA_ROOT` isolates test state. `VOLLAGE_TEST_MEDIA` selects test fixtures; `VOLLAGE_UI_ONLY=1` seeds an interactive test window without running the assertions. No personal videos or projects are used during verification.
 
-`tools/tooltip-test.sh` checks native toolbar tooltip registration for all nine actions and repeats after playback and sidebar changes. SwiftUI `.help` is supplemented on the AppKit toolbar items and host views because this macOS toolbar integration can drop button help.
+`tools/tooltip-test.sh` checks native toolbar tooltip registration for all ten actions and repeats after playback and sidebar changes. SwiftUI `.help` is supplemented on the AppKit toolbar items and host views because this macOS toolbar integration can drop button help.
+
+## License
+
+Vollage is free software under the GNU General Public License, version 3 (GPL-3.0). See [LICENSE](LICENSE). It includes Ableton Link (GPL-2.0-or-later) and Asio (Boost Software License). The app bundle includes all three license notices in `Contents/Resources/Licenses`.

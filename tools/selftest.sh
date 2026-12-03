@@ -13,7 +13,9 @@ ffmpeg=${FFMPEG:-$(command -v ffmpeg)}
 "$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x480:rate=1 -frames:v 1 -y "$fixtures/still.png"
 "$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=size=800x600:rate=1 -frames:v 1 -y "$fixtures/photo.jpg"
 "$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=10 -t 1 -y "$fixtures/anim.gif"
+"$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=size=513x769:rate=1 -frames:v 1 -y "$fixtures/portrait-odd.png"
 app=${VOLLAGE_TEST_APP:-"$here/build/Vollage.app"}
+"$app/Contents/MacOS/Vollage" --midi-selftest
 export VOLLAGE_TEST_MEDIA="$fixtures"
 export VOLLAGE_DATA_ROOT=/tmp/vollage-native-parity-data
 export VOLLAGE_SNAPSHOTS=${VOLLAGE_SNAPSHOTS-/tmp/vollage-native-parity-shots}
