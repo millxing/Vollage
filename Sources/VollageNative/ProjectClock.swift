@@ -31,12 +31,20 @@ private final class LinkPeer {
     private var stopTime: UInt64?
     private(set) var peerCount = 0
     private(set) var tempo = 120.0
+    /// True while Follow Start/Stop holds the beat because the Link transport is stopped.
+    private(set) var isStopped = false
+
+    private func setStopped(_ value: Bool) {
+        // Set only on change, so views that read it do not update on every tick.
+        if isStopped != value { isStopped = value }
+    }
 
     func sample(_ settings: ClockSettings, now: Double) -> Double {
         defer { lastTime = now; previousBPM = settings.bpm }
         if settings.source == .internalClock {
             peer = nil
             stopTime = nil
+            setStopped(false)
             peerCount = 0
             tempo = settings.bpm
             if let lastTime { beat += (now - lastTime) * previousBPM / 60 }
@@ -55,14 +63,16 @@ private final class LinkPeer {
         let transition = abl_link_time_for_is_playing(peer.session)
         let playing = abl_link_is_playing(peer.session)
         // A peer can schedule a future launch while our transport is stopped.
-        if settings.followStartStop && playing && transition > micros && stopTime != nil { return beat }
+        if settings.followStartStop && playing && transition > micros && stopTime != nil { setStopped(true); return beat }
         if settings.followStartStop && !playing && transition <= micros {
             if stopTime != transition {
                 if transition > 0 { beat = abl_link_beat_at_time(peer.session, Int64(transition), 4) }
                 stopTime = transition
             }
+            setStopped(true)
         } else {
             stopTime = nil
+            setStopped(false)
             beat = abl_link_beat_at_time(peer.session, micros, 4)
         }
         return beat
